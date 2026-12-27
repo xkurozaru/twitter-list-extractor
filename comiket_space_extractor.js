@@ -34,9 +34,9 @@
    *
    * 現在:
    *
-   *   金曜日 → 1日目
-   *   土曜日 → 1日目
-   *   日曜日 → 2日目
+   *   火曜日 → 1日目
+   *   水曜日 → 2日目
+   *   木曜日 → 3日目
    *
    * 例:
    *
@@ -53,25 +53,32 @@
    *   };
    */
   const DAY_TO_SESSION = {
-    土: 1,
-    日: 2,
+    火: 1,
+    水: 2,
+    木: 3,
   };
 
   /*
-   * 明示的な「1日目」「2日目」等。
+   * 明示的な日程表記。
    */
   const EXPLICIT_DAY_TO_SESSION = {
     '1日目': 1,
     '一日目': 1,
     '１日目': 1,
+    '1day': 1,
+    'day1': 1,
 
     '2日目': 2,
     '二日目': 2,
     '２日目': 2,
+    '2day': 2,
+    'day2': 2,
 
     '3日目': 3,
     '三日目': 3,
     '３日目': 3,
+    '3day': 3,
+    'day3': 3,
   };
 
   /*
@@ -82,8 +89,11 @@
     'コミケ',
     'コミックマーケット',
     'comiket',
-    'C108',
+    'C109',
   ];
+
+  const USER_CELL_SELECTOR =
+    'li[data-index] > [role="link"][data-href^="/"]';
 
   window.__stopComiketScrape = false;
 
@@ -316,7 +326,7 @@
     }
 
     // ------------------------------------------------------------
-    // UserCell
+    // ユーザー行
     // ------------------------------------------------------------
 
     function parseUserCell(cell) {
@@ -342,13 +352,13 @@
     }
 
     // ------------------------------------------------------------
-    // UserCell収集
+    // 表示中のユーザー行を収集
     // ------------------------------------------------------------
 
     function collectVisibleCells() {
       const cells =
         document.querySelectorAll(
-          '[data-testid="UserCell"]'
+          USER_CELL_SELECTOR
         );
 
       let added = 0;
@@ -425,7 +435,7 @@
       ) {
         if (
           document.querySelector(
-            '[data-testid="UserCell"]'
+            USER_CELL_SELECTOR
           )
         ) {
           return true;
@@ -440,7 +450,7 @@
     function findScrollContainer() {
       const cell =
         document.querySelector(
-          '[data-testid="UserCell"]'
+          USER_CELL_SELECTOR
         );
 
       if (!cell) {
@@ -511,7 +521,7 @@
       };
     }
 
-    function scrollToBottom(
+    function scrollToTop(
       container
     ) {
       if (
@@ -519,12 +529,47 @@
       ) {
         window.scrollTo(
           0,
-          document.documentElement
-            .scrollHeight
+          0
+        );
+      } else {
+        container.scrollTop = 0;
+      }
+    }
+
+    function scrollForward(
+      container
+    ) {
+      const {
+        scrollTop,
+        scrollHeight,
+        clientHeight,
+      } =
+        getScrollMetrics(
+          container
+        );
+
+      const nextScrollTop =
+        Math.min(
+          scrollTop +
+            Math.max(
+              1,
+              Math.floor(
+                clientHeight * 0.75
+              )
+            ),
+          scrollHeight
+        );
+
+      if (
+        container === window
+      ) {
+        window.scrollTo(
+          0,
+          nextScrollTop
         );
       } else {
         container.scrollTop =
-          container.scrollHeight;
+          nextScrollTop;
       }
     }
 
@@ -537,7 +582,7 @@
 
     if (!foundCell) {
       console.warn(
-        '[ComiketExtract] UserCellが見つかりません。「メンバー」タブのページを開いているか確認してください。'
+        '[ComiketExtract] メンバー行が見つかりません。「メンバー」タブを開いているか確認してください。'
       );
 
       return;
@@ -551,6 +596,10 @@
       scrollContainer === window
         ? 'window（ページ全体）'
         : scrollContainer
+    );
+
+    scrollToTop(
+      scrollContainer
     );
 
     collectVisibleCells();
@@ -573,7 +622,7 @@
         MAX_TOTAL_ROUNDS &&
       !window.__stopComiketScrape
     ) {
-      scrollToBottom(
+      scrollForward(
         scrollContainer
       );
 
@@ -616,7 +665,22 @@
           `[ComiketExtract] 収集中… ${usersMap.size}人`
         );
       } else {
-        noNewRounds++;
+        const {
+          scrollTop,
+          clientHeight,
+        } =
+          getScrollMetrics(
+            scrollContainer
+          );
+
+        const reachedBottom =
+          scrollTop + clientHeight >=
+          scrollHeight - 2;
+
+        noNewRounds =
+          reachedBottom
+            ? noNewRounds + 1
+            : 0;
       }
     }
 
@@ -694,20 +758,18 @@
      *   一日目
      *   2日目
      *   二日目
-     *   金曜日
-     *   土曜日
-     *   日曜日
-     *   金曜
-     *   土曜
-     *   日曜
-     *   (土)
-     *   （土）
+     *   月曜日 ～ 日曜日
+     *   月曜 ～ 日曜
+     *   (火)
+     *   （火）
+     *   3day
+     *   day3
      *
-     * 「金」「土」「日」の単独文字はここでは拾わない。
-     * 文章中の通常文字を誤認するため。
+     * 単独の曜日1文字も拾うため、文章中の一般文字を
+     * 日程と誤認する可能性がある。
      */
     const DAY_MARKER_REGEX =
-      /(?:[（(]\s*)?(?:1日目|2日目|3日目|一日目|二日目|三日目|金曜日|土曜日|日曜日|金曜|土曜|日曜|[金土日])(?:\s*[）)])?/g;
+      /(?:[（(]\s*)?(?:1日目|2日目|3日目|一日目|二日目|三日目|(?<![A-Za-z0-9])(?:[1-3]\s*day|day\s*[1-3])(?![A-Za-z0-9])|月曜日|火曜日|水曜日|木曜日|金曜日|土曜日|日曜日|月曜|火曜|水曜|木曜|金曜|土曜|日曜|[月火水木金土日])(?:\s*[）)])?/gi;
 
     function parseDayMarker(marker) {
       const normalized =
@@ -716,7 +778,12 @@
             /[（）()]/g,
             ''
           )
-          .trim();
+          .trim()
+          .toLowerCase()
+          .replace(
+            /\s+/g,
+            ''
+          );
 
       /*
        * 明示的日程
@@ -735,21 +802,8 @@
         };
       }
 
-      let dayChar = '';
-
-      if (
-        normalized.startsWith('金')
-      ) {
-        dayChar = '金';
-      } else if (
-        normalized.startsWith('土')
-      ) {
-        dayChar = '土';
-      } else if (
-        normalized.startsWith('日')
-      ) {
-        dayChar = '日';
-      }
+      const dayChar =
+        normalized[0];
 
       if (
         dayChar &&
@@ -799,7 +853,7 @@
       const regex =
         new RegExp(
           DAY_MARKER_REGEX.source,
-          'g'
+          'gi'
         );
 
       let latest = null;
@@ -1569,37 +1623,17 @@
         name,
         bio,
       }, handle) => {
-        const combined =
-          `${name} ${bio}`;
-
-        /*
-         * 表示名 + BIOを別々に解析。
-         */
-        let matches = [
-          ...extractSpaces(
-            name
-          ).map(
-            (p) => ({
-              ...p,
-              source:
-                '表示名',
-            })
-          ),
-
-          ...extractSpaces(
-            bio
-          ).map(
-            (p) => ({
-              ...p,
-              source:
-                'BIO',
-            })
-          ),
-        ];
-
-        matches =
+        const matches =
           dedupePatterns(
-            matches
+            extractSpaces(
+              name
+            ).map(
+              (p) => ({
+                ...p,
+                source:
+                  '表示名',
+              })
+            )
           );
 
         // ========================================================
@@ -1667,7 +1701,7 @@
 
         if (
           hasKeywordHint(
-            combined
+            name
           )
         ) {
           finalRows.push({
